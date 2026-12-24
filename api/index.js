@@ -1,52 +1,71 @@
-const { scrapeHome, scrapeSearch, scrapeDetail, isAllowedUrl } = require('../lib/scraper');
+import {
+  scrapeMovies,
+  searchMovies,
+  scrapeDetail,
+  isValidSourceUrl
+} from "../lib/scraper.js";
 
-module.exports = async (req, res) => {
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+export default async function handler(req, res) {
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
 
-  if (req.method === 'OPTIONS') {
-    return res.status(204).end();
+  if (req.method === "OPTIONS") {
+    return res.status(200).end();
   }
 
-  if (req.method !== 'GET') {
-    return res.status(405).json({ ok: false, error: 'Method tidak diizinkan. Gunakan GET.' });
-  }
-
-  const { action = 'home', q = '', url = '' } = req.query || {};
+  const { action, q, url, page } = req.query || {};
 
   try {
-    if (action === 'home') {
-      const data = await scrapeHome();
-      return res.status(200).json({ ok: true, action: 'home', ...data });
+    if (action === "home") {
+      const movies = await scrapeMovies(page || "");
+      return res.status(200).json({
+        success: true,
+        total: movies.length,
+        data: movies
+      });
     }
 
-    if (action === 'search') {
-      const data = await scrapeSearch(q);
-      return res.status(200).json({ ok: true, action: 'search', ...data });
-    }
-
-    if (action === 'detail') {
-      if (!url || !isAllowedUrl(url)) {
+    if (action === "search") {
+      if (!q || !String(q).trim()) {
         return res.status(400).json({
-          ok: false,
-          error: 'URL detail tidak valid. Hanya domain https://movies.maspaizz.web.id/ yang diizinkan.',
+          success: false,
+          message: "Parameter pencarian 'q' wajib diisi."
         });
       }
-      const data = await scrapeDetail(url);
-      return res.status(200).json({ ok: true, action: 'detail', data });
+      const results = await searchMovies(String(q));
+      return res.status(200).json({
+        success: true,
+        query: String(q).trim(),
+        total: results.length,
+        data: results
+      });
+    }
+
+    if (action === "detail") {
+      if (!url || !isValidSourceUrl(String(url))) {
+        return res.status(400).json({
+          success: false,
+          message: "Parameter 'url' tidak valid atau bukan dari domain sumber."
+        });
+      }
+      const detail = await scrapeDetail(String(url));
+      return res.status(200).json({
+        success: true,
+        data: detail
+      });
     }
 
     return res.status(400).json({
-      ok: false,
-      error: 'Action tidak dikenali. Gunakan home, search, atau detail.',
+      success: false,
+      message: "Action tidak valid. Gunakan: home, search, atau detail."
     });
   } catch (error) {
-    const status = error.statusCode || 502;
-    return res.status(status).json({
-      ok: false,
-      error: error.message || 'Gagal mengambil data dari sumber film.',
+    return res.status(502).json({
+      success: false,
+      message: "Gagal mengambil data dari sumber.",
+      error: error?.message || "Unknown error"
     });
   }
-};
+}
