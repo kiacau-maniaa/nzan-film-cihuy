@@ -1,435 +1,355 @@
-const STORAGE_KEYS = {
-  watchlist: 'cihuy_lita_watchlist_v1',
-  history: 'cihuy_lita_history_v1',
-};
+const WATCHLIST_KEY = "cihuy_lita_watchlist";
+const HISTORY_KEY = "cihuy_lita_history";
 
-const state = {
-  latest: [],
-  popular: [],
-  currentView: 'home',
-};
+let catalogCache = [];
+let activeMovie = null;
 
-const els = {
-  loadingScreen: document.getElementById('loadingScreen'),
-  progressBar: document.getElementById('progressBar'),
-  progressPercent: document.getElementById('progressPercent'),
-  catalogGrid: document.getElementById('catalogGrid'),
-  popularSection: document.getElementById('popularSection'),
-  popularGrid: document.getElementById('popularGrid'),
-  recommendSection: document.getElementById('recommendSection'),
-  recommendGrid: document.getElementById('recommendGrid'),
-  sectionTitle: document.getElementById('sectionTitle'),
-  sectionCount: document.getElementById('sectionCount'),
-  statusBar: document.getElementById('statusBar'),
-  statusText: document.getElementById('statusText'),
-  resetViewBtn: document.getElementById('resetViewBtn'),
-  watchlistBadge: document.getElementById('watchlistBadge'),
-  searchForm: document.getElementById('searchForm'),
-  searchInput: document.getElementById('searchInput'),
-  navBtns: document.querySelectorAll('.nav-btn'),
-  navLinks: document.getElementById('navLinks'),
-  menuToggle: document.getElementById('menuToggle'),
-  heroWatchlistBtn: document.getElementById('heroWatchlistBtn'),
-  homeLink: document.getElementById('homeLink'),
-  modal: document.getElementById('movieModal'),
-  modalBackdrop: document.getElementById('modalBackdrop'),
-  modalClose: document.getElementById('modalClose'),
-  modalBody: document.getElementById('modalBody'),
-};
-
-function readStorage(key) {
+const readStorage = (key) => {
   try {
-    return JSON.parse(localStorage.getItem(key) || '[]');
+    return JSON.parse(localStorage.getItem(key) || "[]");
   } catch {
     return [];
   }
-}
+};
 
-function writeStorage(key, value) {
+const writeStorage = (key, data) => {
+  localStorage.setItem(key, JSON.stringify(data));
+};
+
+async function safeFetchJson(endpoint) {
+  const res = await fetch(endpoint);
+  const rawText = await res.text();
+
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    return JSON.parse(rawText);
   } catch {
-    // Abaikan jika storage penuh
+    throw new Error(
+      `Respons server bukan JSON valid (HTTP ${res.status}): ${rawText.slice(0, 140)}`
+    );
   }
 }
 
-function getWatchlist() {
-  return readStorage(STORAGE_KEYS.watchlist);
-}
+const loadingScreen = document.getElementById("loading-screen");
+const progressFill = document.getElementById("progress-fill");
+const progressText = document.getElementById("progress-text");
+const appEl = document.getElementById("app");
 
-function getHistory() {
-  return readStorage(STORAGE_KEYS.history);
-}
+const movieGrid = document.getElementById("movie-grid");
+const skeletonGrid = document.getElementById("skeleton-grid");
+const errorBox = document.getElementById("error-box");
+const errorMessage = document.getElementById("error-message");
+const emptyState = document.getElementById("empty-state");
+const emptyMessage = document.getElementById("empty-message");
+const sectionTitle = document.getElementById("section-title");
+const catalogCount = document.getElementById("catalog-count");
+const statusBar = document.getElementById("status-bar");
+const statusText = document.getElementById("status-text");
+const recommendSection = document.getElementById("recommend-section");
+const recommendGrid = document.getElementById("recommend-grid");
+const watchlistCount = document.getElementById("watchlist-count");
 
-function isInWatchlist(url) {
-  return getWatchlist().some((item) => item.url === url);
-}
+const detailModal = document.getElementById("detail-modal");
+const modalLoading = document.getElementById("modal-loading");
+const modalBody = document.getElementById("modal-body");
+const modalPoster = document.getElementById("modal-poster");
+const modalTitle = document.getElementById("modal-title");
+const modalGenres = document.getElementById("modal-genres");
+const modalDescription = document.getElementById("modal-description");
+const modalSourceBtn = document.getElementById("modal-source-btn");
+const modalWatchlistBtn = document.getElementById("modal-watchlist-btn");
 
-function toggleWatchlist(movie) {
-  const list = getWatchlist();
-  const idx = list.findIndex((item) => item.url === movie.url);
-  if (idx >= 0) {
-    list.splice(idx, 1);
-  } else {
-    list.unshift({
-      title: movie.title,
-      poster: movie.poster || '',
-      url: movie.url,
-      genre: movie.genre || 'Film',
-      year: movie.year || '',
-    });
-  }
-  writeStorage(STORAGE_KEYS.watchlist, list);
-  updateWatchlistBadge();
-  return idx < 0;
-}
-
-function addToHistory(movie) {
-  const list = getHistory().filter((item) => item.url !== movie.url);
-  list.unshift({
-    title: movie.title,
-    poster: movie.poster || '',
-    url: movie.url,
-    genre: movie.genre || 'Film',
-    year: movie.year || '',
-    openedAt: Date.now(),
-  });
-  writeStorage(STORAGE_KEYS.history, list.slice(0, 30));
+function startLoadingAnimation() {
+  let percent = 1;
+  const timer = setInterval(() => {
+    percent += Math.floor(Math.random() * 4) + 2;
+    if (percent >= 100) {
+      percent = 100;
+      clearInterval(timer);
+      progressFill.style.width = "100%";
+      progressText.textContent = "100%";
+      setTimeout(() => {
+        loadingScreen.classList.add("fade-out");
+        appEl.classList.remove("hidden");
+        loadHomeCatalog();
+      }, 350);
+    } else {
+      progressFill.style.width = `${percent}%`;
+      progressText.textContent = `${percent}%`;
+    }
+  }, 45);
 }
 
 function updateWatchlistBadge() {
-  els.watchlistBadge.textContent = String(getWatchlist().length);
-}
-
-function escapeHtml(str = '') {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function renderSkeletons(container, count = 8) {
-  container.innerHTML = Array.from({ length: count })
-    .map(() => '<div class="skeleton" aria-hidden="true"></div>')
-    .join('');
-}
-
-function renderEmptyState(container, title, message) {
-  container.innerHTML = `
-    <div class="state-box">
-      <h4>${escapeHtml(title)}</h4>
-      <p>${escapeHtml(message)}</p>
-    </div>
-  `;
-}
-
-function createMovieCard(movie) {
-  const card = document.createElement('article');
-  card.className = 'movie-card';
-
-  const saved = isInWatchlist(movie.url);
-  const posterHtml = movie.poster
-    ? `<img src="${escapeHtml(movie.poster)}" alt="${escapeHtml(movie.title)}" loading="lazy" />`
-    : `<div class="state-box" style="padding:20px;border:none;">Tanpa Poster</div>`;
-
-  card.innerHTML = `
-    <div class="poster-wrap">
-      ${posterHtml}
-      ${movie.quality ? `<span class="poster-badge">${escapeHtml(movie.quality)}</span>` : ''}
-      <button type="button" class="fav-toggle ${saved ? 'saved' : ''}" aria-label="Simpan ke Watchlist" title="Watchlist">
-        ${saved ? '★' : '☆'}
-      </button>
-    </div>
-    <div class="movie-info">
-      <div class="movie-title">${escapeHtml(movie.title)}</div>
-      <div class="movie-meta">${escapeHtml([movie.genre, movie.year].filter(Boolean).join(' • ') || 'Film')}</div>
-    </div>
-  `;
-
-  card.querySelector('.fav-toggle').addEventListener('click', (e) => {
-    e.stopPropagation();
-    const added = toggleWatchlist(movie);
-    e.currentTarget.classList.toggle('saved', added);
-    e.currentTarget.textContent = added ? '★' : '☆';
-    if (state.currentView === 'watchlist') {
-      renderWatchlistView();
-    }
-  });
-
-  card.addEventListener('click', () => openMovieDetail(movie));
-  return card;
-}
-
-function renderMovies(container, movies, emptyTitle, emptyMsg) {
-  if (!movies || movies.length === 0) {
-    renderEmptyState(container, emptyTitle, emptyMsg);
-    return;
-  }
-  container.innerHTML = '';
-  movies.forEach((m) => container.appendChild(createMovieCard(m)));
+  watchlistCount.textContent = readStorage(WATCHLIST_KEY).length;
 }
 
 function setActiveNav(view) {
-  state.currentView = view;
-  els.navBtns.forEach((btn) => btn.classList.toggle('active', btn.dataset.view === view));
-  els.navLinks.classList.remove('open');
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.view === view);
+  });
 }
 
-function renderHomeView() {
-  setActiveNav('home');
-  els.statusBar.hidden = true;
-  els.sectionTitle.textContent = 'Koleksi Film Terbaru';
-  els.sectionCount.textContent = state.latest.length ? `${state.latest.length} film` : '';
-  renderMovies(
-    els.catalogGrid,
-    state.latest,
-    'Belum ada film tersedia',
-    'Sumber katalog belum mengembalikan daftar film saat ini.'
-  );
-
-  if (state.popular.length > 0) {
-    els.popularSection.hidden = false;
-    renderMovies(els.popularGrid, state.popular, '', '');
-  } else {
-    els.popularSection.hidden = true;
-  }
-
-  const recommended = [...state.latest].reverse().slice(0, 6);
-  if (recommended.length > 0) {
-    els.recommendSection.hidden = false;
-    renderMovies(els.recommendGrid, recommended, '', '');
-  } else {
-    els.recommendSection.hidden = true;
+function showSkeleton(show) {
+  skeletonGrid.classList.toggle("hidden", !show);
+  if (show) {
+    movieGrid.classList.add("hidden");
+    errorBox.classList.add("hidden");
+    emptyState.classList.add("hidden");
   }
 }
 
-function renderWatchlistView() {
-  setActiveNav('watchlist');
-  const list = getWatchlist();
-  els.statusBar.hidden = false;
-  els.statusText.textContent = 'Menampilkan film yang Anda simpan di Watchlist.';
-  els.popularSection.hidden = true;
-  els.recommendSection.hidden = true;
-  els.sectionTitle.textContent = 'Watchlist Saya';
-  els.sectionCount.textContent = `${list.length} tersimpan`;
-  renderMovies(
-    els.catalogGrid,
-    list,
-    'Watchlist masih kosong',
-    'Klik ikon bintang pada poster film untuk menyimpannya ke Watchlist.'
-  );
-}
-
-function renderHistoryView() {
-  setActiveNav('history');
-  const list = getHistory();
-  els.statusBar.hidden = false;
-  els.statusText.textContent = 'Riwayat film yang pernah Anda buka di perangkat ini.';
-  els.popularSection.hidden = true;
-  els.recommendSection.hidden = true;
-  els.sectionTitle.textContent = 'Riwayat Menjelajah';
-  els.sectionCount.textContent = `${list.length} film`;
-  renderMovies(
-    els.catalogGrid,
-    list,
-    'Belum ada riwayat film',
-    'Film yang Anda buka detailnya akan otomatis muncul di sini.'
-  );
+function renderMovies(container, movies) {
+  container.innerHTML = "";
+  movies.forEach((movie) => {
+    const card = document.createElement("article");
+    card.className = "movie-card";
+    card.innerHTML = `
+      <div class="poster-box">
+        <img src="${movie.thumbnail}" alt="${movie.title}" loading="lazy" />
+      </div>
+      <div class="movie-meta">
+        <h3 class="movie-title">${movie.title}</h3>
+      </div>
+    `;
+    card.addEventListener("click", () => openDetailModal(movie));
+    container.appendChild(card);
+  });
 }
 
 async function loadHomeCatalog() {
-  renderSkeletons(els.catalogGrid, 10);
+  setActiveNav("home");
+  statusBar.classList.add("hidden");
+  sectionTitle.textContent = "Koleksi Film Terbaru";
+  showSkeleton(true);
+
   try {
-    const res = await fetch('/api?action=home');
-    const data = await res.json();
-    if (!res.ok || !data.ok) {
-      throw new Error(data.error || 'Gagal memuat katalog dari sumber.');
+    const json = await safeFetchJson("/api?action=home");
+    if (!json.success) throw new Error(json.message || "Gagal memuat katalog.");
+
+    catalogCache = json.data || [];
+    showSkeleton(false);
+
+    if (!catalogCache.length) {
+      emptyMessage.textContent = "Belum ada film ditemukan dari sumber.";
+      emptyState.classList.remove("hidden");
+      catalogCount.textContent = "0 film";
+      return;
     }
-    state.latest = data.latest || [];
-    state.popular = data.popular || [];
-    renderHomeView();
+
+    catalogCount.textContent = `${catalogCache.length} film`;
+    renderMovies(movieGrid, catalogCache);
+    movieGrid.classList.remove("hidden");
+
+    const recs = catalogCache.slice(0, 6);
+    if (recs.length) {
+      renderMovies(recommendGrid, recs);
+      recommendSection.classList.remove("hidden");
+    }
   } catch (err) {
-    renderEmptyState(
-      els.catalogGrid,
-      'Sumber film tidak tersedia',
-      err.message || 'Terjadi kesalahan saat menghubungi API scraper.'
-    );
+    showSkeleton(false);
+    errorMessage.textContent = err.message || "Sumber film sedang tidak tersedia.";
+    errorBox.classList.remove("hidden");
   }
 }
 
-async function handleSearch(query) {
-  const clean = query.trim();
-  if (!clean) {
-    renderHomeView();
+async function performSearch(query) {
+  const q = query.trim();
+  if (!q) return loadHomeCatalog();
+
+  statusBar.classList.remove("hidden");
+  statusText.textContent = `Hasil pencarian untuk: "${q}"`;
+  sectionTitle.textContent = "Hasil Pencarian";
+  recommendSection.classList.add("hidden");
+  showSkeleton(true);
+
+  try {
+    const json = await safeFetchJson(`/api?action=search&q=${encodeURIComponent(q)}`);
+    if (!json.success) throw new Error(json.message || "Gagal mencari film.");
+
+    const results = json.data || [];
+    showSkeleton(false);
+    catalogCount.textContent = `${results.length} film`;
+
+    if (!results.length) {
+      emptyMessage.textContent = `Film dengan judul "${q}" tidak ditemukan.`;
+      emptyState.classList.remove("hidden");
+      return;
+    }
+
+    renderMovies(movieGrid, results);
+    movieGrid.classList.remove("hidden");
+  } catch (err) {
+    showSkeleton(false);
+    errorMessage.textContent = err.message;
+    errorBox.classList.remove("hidden");
+  }
+}
+
+function showWatchlist() {
+  setActiveNav("watchlist");
+  statusBar.classList.remove("hidden");
+  statusText.textContent = "Daftar film yang Anda simpan di perangkat ini";
+  sectionTitle.textContent = "Watchlist Saya";
+  recommendSection.classList.add("hidden");
+  errorBox.classList.add("hidden");
+  skeletonGrid.classList.add("hidden");
+
+  const list = readStorage(WATCHLIST_KEY);
+  catalogCount.textContent = `${list.length} film`;
+
+  if (!list.length) {
+    movieGrid.classList.add("hidden");
+    emptyMessage.textContent = "Watchlist Anda masih kosong.";
+    emptyState.classList.remove("hidden");
     return;
   }
 
-  setActiveNav('home');
-  els.statusBar.hidden = false;
-  els.statusText.textContent = `Hasil pencarian untuk: "${clean}"`;
-  els.popularSection.hidden = true;
-  els.recommendSection.hidden = true;
-  els.sectionTitle.textContent = 'Hasil Pencarian';
-  els.sectionCount.textContent = 'Mencari...';
-  renderSkeletons(els.catalogGrid, 6);
+  emptyState.classList.add("hidden");
+  renderMovies(movieGrid, list);
+  movieGrid.classList.remove("hidden");
+}
 
-  try {
-    const res = await fetch(`/api?action=search&q=${encodeURIComponent(clean)}`);
-    const data = await res.json();
-    if (!res.ok || !data.ok) {
-      throw new Error(data.error || 'Pencarian gagal dilakukan.');
-    }
-    const results = data.results || [];
-    els.sectionCount.textContent = `${results.length} ditemukan`;
-    renderMovies(
-      els.catalogGrid,
-      results,
-      'Film tidak ditemukan',
-      `Tidak ada hasil untuk kata kunci "${clean}".`
-    );
-  } catch (err) {
-    els.sectionCount.textContent = '';
-    renderEmptyState(els.catalogGrid, 'Pencarian gagal', err.message);
+function showHistory() {
+  setActiveNav("history");
+  statusBar.classList.remove("hidden");
+  statusText.textContent = "Riwayat film yang pernah Anda buka";
+  sectionTitle.textContent = "Riwayat Tontonan";
+  recommendSection.classList.add("hidden");
+  errorBox.classList.add("hidden");
+  skeletonGrid.classList.add("hidden");
+
+  const list = readStorage(HISTORY_KEY);
+  catalogCount.textContent = `${list.length} film`;
+
+  if (!list.length) {
+    movieGrid.classList.add("hidden");
+    emptyMessage.textContent = "Belum ada riwayat film yang dibuka.";
+    emptyState.classList.remove("hidden");
+    return;
+  }
+
+  emptyState.classList.add("hidden");
+  renderMovies(movieGrid, list);
+  movieGrid.classList.remove("hidden");
+}
+
+function saveToHistory(movie) {
+  let history = readStorage(HISTORY_KEY).filter((m) => m.url !== movie.url);
+  history.unshift({
+    title: movie.title,
+    thumbnail: movie.thumbnail,
+    url: movie.url
+  });
+  writeStorage(HISTORY_KEY, history.slice(0, 30));
+}
+
+function isInWatchlist(url) {
+  return readStorage(WATCHLIST_KEY).some((m) => m.url === url);
+}
+
+function updateWatchlistButton(movie) {
+  if (isInWatchlist(movie.url)) {
+    modalWatchlistBtn.textContent = "✓ Hapus dari Watchlist";
+  } else {
+    modalWatchlistBtn.textContent = "+ Tambah ke Watchlist";
   }
 }
 
-async function openMovieDetail(movie) {
-  els.modal.classList.add('open');
-  els.modal.setAttribute('aria-hidden', 'false');
-  document.body.style.overflow = 'hidden';
+function toggleWatchlist(movie) {
+  let list = readStorage(WATCHLIST_KEY);
+  if (list.some((m) => m.url === movie.url)) {
+    list = list.filter((m) => m.url !== movie.url);
+  } else {
+    list.unshift({
+      title: movie.title,
+      thumbnail: movie.thumbnail,
+      url: movie.url
+    });
+  }
+  writeStorage(WATCHLIST_KEY, list);
+  updateWatchlistBadge();
+  updateWatchlistButton(movie);
+}
 
-  els.modalBody.innerHTML = `<div class="state-box" style="border:none;">Memuat detail film...</div>`;
+async function openDetailModal(movie) {
+  activeMovie = movie;
+  saveToHistory(movie);
+
+  detailModal.classList.remove("hidden");
+  modalBody.classList.add("hidden");
+  modalLoading.classList.remove("hidden");
 
   try {
-    const res = await fetch(`/api?action=detail&url=${encodeURIComponent(movie.url)}`);
-    const json = await res.json();
-    const detail = res.ok && json.ok ? json.data : movie;
+    const json = await safeFetchJson(`/api?action=detail&url=${encodeURIComponent(movie.url)}`);
+    const detail = json.success ? json.data : movie;
 
-    addToHistory({
-      title: detail.title || movie.title,
-      poster: detail.poster || movie.poster,
-      url: detail.url || movie.url,
-      genre: detail.genre || movie.genre,
-      year: detail.year || movie.year,
+    modalPoster.src = detail.thumbnail || movie.thumbnail;
+    modalPoster.alt = detail.title || movie.title;
+    modalTitle.textContent = detail.title || movie.title;
+    modalDescription.textContent = detail.description || "Sinopsis tidak tersedia.";
+    modalSourceBtn.href = detail.url || movie.url;
+
+    modalGenres.innerHTML = "";
+    (detail.genres || []).forEach((g) => {
+      const span = document.createElement("span");
+      span.className = "genre-tag";
+      span.textContent = g;
+      modalGenres.appendChild(span);
     });
 
-    const saved = isInWatchlist(movie.url);
-
-    els.modalBody.innerHTML = `
-      <div class="detail-layout">
-        ${
-          detail.poster
-            ? `<img class="detail-poster" src="${escapeHtml(detail.poster)}" alt="${escapeHtml(detail.title)}" />`
-            : `<div class="detail-poster state-box">Tanpa Poster</div>`
-        }
-        <div class="detail-content">
-          <h3>${escapeHtml(detail.title || movie.title)}</h3>
-          <div class="detail-tags">
-            ${detail.genre ? `<span class="tag">${escapeHtml(detail.genre)}</span>` : ''}
-            ${detail.year ? `<span class="tag">${escapeHtml(detail.year)}</span>` : ''}
-          </div>
-          <p class="detail-synopsis">${escapeHtml(detail.synopsis || 'Sinopsis belum tersedia.')}</p>
-          <div class="detail-actions">
-            <a href="${escapeHtml(detail.url || movie.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
-              Tonton di Halaman Sumber
-            </a>
-            <button type="button" class="btn btn-ghost" id="modalWatchlistBtn">
-              ${saved ? '★ Hapus dari Watchlist' : '☆ Simpan ke Watchlist'}
-            </button>
-          </div>
-          <p class="detail-note">
-            ${escapeHtml(detail.watchNote || 'Pemutaran diarahkan ke halaman sumber asli tanpa bypass DRM atau paywall.')}
-          </p>
-        </div>
-      </div>
-    `;
-
-    document.getElementById('modalWatchlistBtn').addEventListener('click', (e) => {
-      const added = toggleWatchlist(detail.url ? detail : movie);
-      e.currentTarget.textContent = added ? '★ Hapus dari Watchlist' : '☆ Simpan ke Watchlist';
-      if (state.currentView === 'watchlist') renderWatchlistView();
-    });
-  } catch (err) {
-    els.modalBody.innerHTML = `
-      <div class="state-box" style="border:none;">
-        <h4>Detail gagal dimuat</h4>
-        <p>${escapeHtml(err.message)}</p>
-        <div style="margin-top:16px;">
-          <a href="${escapeHtml(movie.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
-            Buka Halaman Sumber
-          </a>
-        </div>
-      </div>
-    `;
+    updateWatchlistButton(movie);
+    modalLoading.classList.add("hidden");
+    modalBody.classList.remove("hidden");
+  } catch {
+    modalPoster.src = movie.thumbnail;
+    modalTitle.textContent = movie.title;
+    modalDescription.textContent =
+      "Gagal memuat detail tambahan. Anda dapat membuka halaman sumber secara langsung.";
+    modalSourceBtn.href = movie.url;
+    modalGenres.innerHTML = "";
+    updateWatchlistButton(movie);
+    modalLoading.classList.add("hidden");
+    modalBody.classList.remove("hidden");
   }
 }
 
 function closeModal() {
-  els.modal.classList.remove('open');
-  els.modal.setAttribute('aria-hidden', 'true');
-  document.body.style.overflow = '';
+  detailModal.classList.add("hidden");
 }
 
-function runLoadingAnimation() {
-  let percent = 1;
-  const timer = setInterval(() => {
-    percent += Math.floor(Math.random() * 5) + 2;
-    if (percent >= 100) {
-      percent = 100;
-      clearInterval(timer);
-      els.progressBar.style.width = '100%';
-      els.progressPercent.textContent = '100%';
-      setTimeout(() => {
-        els.loadingScreen.classList.add('hidden');
-      }, 350);
-      return;
-    }
-    els.progressBar.style.width = `${percent}%`;
-    els.progressPercent.textContent = `${percent}%`;
-  }, 45);
-}
+document.getElementById("search-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  performSearch(document.getElementById("search-input").value);
+});
 
-// Event Listeners
-els.navBtns.forEach((btn) => {
-  btn.addEventListener('click', () => {
+document.querySelectorAll(".nav-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
     const view = btn.dataset.view;
-    if (view === 'home') renderHomeView();
-    if (view === 'watchlist') renderWatchlistView();
-    if (view === 'history') renderHistoryView();
+    if (view === "home") loadHomeCatalog();
+    if (view === "watchlist") showWatchlist();
+    if (view === "history") showHistory();
+    document.getElementById("nav-links").classList.remove("open");
   });
 });
 
-els.heroWatchlistBtn.addEventListener('click', renderWatchlistView);
-els.resetViewBtn.addEventListener('click', () => {
-  els.searchInput.value = '';
-  renderHomeView();
-});
-els.homeLink.addEventListener('click', (e) => {
+document.getElementById("brand-home").addEventListener("click", (e) => {
   e.preventDefault();
-  renderHomeView();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  loadHomeCatalog();
+});
+document.getElementById("back-home-btn").addEventListener("click", loadHomeCatalog);
+document.getElementById("empty-home-btn").addEventListener("click", loadHomeCatalog);
+document.getElementById("retry-btn").addEventListener("click", loadHomeCatalog);
+document.getElementById("hero-watchlist-btn").addEventListener("click", showWatchlist);
+
+document.getElementById("modal-close").addEventListener("click", closeModal);
+document.getElementById("modal-backdrop").addEventListener("click", closeModal);
+modalWatchlistBtn.addEventListener("click", () => {
+  if (activeMovie) toggleWatchlist(activeMovie);
 });
 
-els.searchForm.addEventListener('submit', (e) => {
-  e.preventDefault();
-  handleSearch(els.searchInput.value);
+document.getElementById("mobile-menu-btn").addEventListener("click", () => {
+  document.getElementById("nav-links").classList.toggle("open");
 });
 
-els.menuToggle.addEventListener('click', () => {
-  els.navLinks.classList.toggle('open');
-});
-
-els.modalBackdrop.addEventListener('click', closeModal);
-els.modalClose.addEventListener('click', closeModal);
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && els.modal.classList.contains('open')) {
-    closeModal();
-  }
-});
-
-// Init
 updateWatchlistBadge();
-runLoadingAnimation();
-loadHomeCatalog();
+startLoadingAnimation();
