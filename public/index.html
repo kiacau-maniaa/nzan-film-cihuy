@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CIHUY X LITA FILM — Katalog Film Modern</title>
+  <link rel="icon" type="image/jpeg" href="https://img3.pixhost.to/images/8153/833444404_rafaofficial.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Cinematic Loading Screen (Tanpa Login) -->
+  <div id="loadingScreen" class="loading-screen" aria-label="Memuat CIHUY X LITA FILM">
+    <div class="loading-glow"></div>
+    <div class="loading-content glass">
+      <div class="loading-logo-wrap">
+        <img
+          src="https://img3.pixhost.to/images/8153/833444404_rafaofficial.jpg"
+          alt="Logo CIHUY X LITA FILM"
+          class="loading-logo"
+          onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
+        />
+        <div class="logo-fallback" style="display:none;">CX</div>
+      </div>
+      <h1 class="loading-title">CIHUY <span>X</span> LITA FILM</h1>
+      <p class="loading-subtitle">Menyiapkan pengalaman sinematik...</p>
+      <div class="progress-track">
+        <div id="progressBar" class="progress-bar"></div>
+      </div>
+      <div class="progress-meta">
+        <span>LOADING</span>
+        <span id="progressPercent">1%</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Navbar -->
+  <header class="navbar glass">
+    <div class="container nav-inner">
+      <a href="#home" class="brand" id="homeLink">
+        <img
+          src="https://img3.pixhost.to/images/8153/833444404_rafaofficial.jpg"
+          alt="CIHUY X LITA FILM"
+          class="brand-logo"
+          onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
+        />
+        <span class="logo-fallback logo-fallback-sm" style="display:none;">CX</span>
+        <span class="brand-text">CIHUY <span>X</span> LITA FILM</span>
+      </a>
+
+      <nav class="nav-links" id="navLinks">
+        <button class="nav-btn active" data-view="home">Beranda</button>
+        <button class="nav-btn" data-view="watchlist">Watchlist <span id="watchlistBadge" class="badge">0</span></button>
+        <button class="nav-btn" data-view="history">Riwayat</button>
+      </nav>
+
+      <form class="search-form" id="searchForm">
+        <input
+          type="search"
+          id="searchInput"
+          placeholder="Cari judul film..."
+          aria-label="Cari judul film"
+        />
+        <button type="submit" aria-label="Cari">Cari</button>
+      </form>
+
+      <button class="menu-toggle" id="menuToggle" aria-label="Menu Navigasi">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </header>
+
+  <main id="home">
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="hero-backdrop"></div>
+      <div class="container hero-content">
+        <div class="hero-brand-pill glass">
+          <img
+            src="https://img3.pixhost.to/images/8153/833444404_rafaofficial.jpg"
+            alt="Logo CIHUY X LITA FILM"
+            onerror="this.style.display='none';"
+          />
+          <span>Streaming Katalog Premium</span>
+        </div>
+        <h2 class="hero-title">Jelajahi Dunia <span>Sinema</span> Tanpa Batas</h2>
+        <p class="hero-desc">
+          Katalog film modern dengan tampilan dark cinematic, pencarian cepat, watchlist pribadi, dan informasi langsung dari sumber asli.
+        </p>
+        <div class="hero-actions">
+          <a href="#catalogSection" class="btn btn-primary">Jelajahi Film</a>
+          <button type="button" class="btn btn-ghost" id="heroWatchlistBtn">Lihat Watchlist</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Status / Search Info -->
+    <div class="container status-bar" id="statusBar" hidden>
+      <span id="statusText"></span>
+      <button type="button" class="btn-link" id="resetViewBtn">Kembali ke Homepage</button>
+    </div>
+
+    <!-- Main Catalog View -->
+    <section id="catalogSection" class="section container">
+      <div class="section-header">
+        <h3 id="sectionTitle">Koleksi Film Terbaru</h3>
+        <span class="section-sub" id="sectionCount"></span>
+      </div>
+      <div id="catalogGrid" class="movie-grid"></div>
+    </section>
+
+    <!-- Popular Section -->
+    <section id="popularSection" class="section container" hidden>
+      <div class="section-header">
+        <h3>Film Populer</h3>
+      </div>
+      <div id="popularGrid" class="movie-grid"></div>
+    </section>
+
+    <!-- Recommended Section -->
+    <section id="recommendSection" class="section container" hidden>
+      <div class="section-header">
+        <h3>Rekomendasi Untuk Anda</h3>
+      </div>
+      <div id="recommendGrid" class="movie-grid"></div>
+    </section>
+  </main>
+
+  <!-- Modal Detail Film -->
+  <div id="movieModal" class="modal" aria-hidden="true" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-dialog glass">
+      <button class="modal-close" id="modalClose" aria-label="Tutup">&times;</button>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div>
+        <h4>CIHUY <span>X</span> LITA FILM</h4>
+        <p>Developer: <strong>CIHUY</strong></p>
+        <p class="copyright">CIHUY X LITA FILM &copy; 2026 — Developed by CIHUY.</p>
+      </div>
+      <div class="footer-links">
+        <a href="https://t.me/aboutmecihuy" target="_blank" rel="noopener noreferrer" class="btn btn-ghost">Telegram</a>
+        <a href="https://whatsapp.com/channel/0029VbESNJQ8PgsObBIJuv3o" target="_blank" rel="noopener noreferrer" class="btn btn-ghost">WhatsApp Channel</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
